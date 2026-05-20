@@ -1,0 +1,232 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Company {
+  id                 String               @id @default(uuid()) @db.Uuid
+  name               String               @db.VarChar(255)
+  registrationNumber String?              @unique @map("registration_number") @db.VarChar(100)
+  vatNumber          String?              @unique @map("vat_number") @db.VarChar(100)
+  companyType        String               @map("company_type") @db.VarChar(50) // 'wholesaler', 'retailer'
+  verificationStatus String?              @default("pending") @map("verification_status") @db.VarChar(50) // 'pending', 'verified', 'rejected'
+  address            String?              @db.Text
+  contactEmail       String?              @map("contact_email") @db.VarChar(255)
+  contactPhone       String?              @map("contact_phone") @db.VarChar(50)
+  createdAt          DateTime?            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime?            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  users              User[]
+  products           Product[]
+  orders             Order[]
+  rfqs               Rfq[]
+  quotes             RfqQuote[]           @relation("SellerQuotes")
+
+  @@map("companies")
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  companyId    String?   @map("company_id") @db.Uuid
+  company      Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  firstName    String    @map("first_name") @db.VarChar(100)
+  lastName     String    @map("last_name") @db.VarChar(100)
+  email        String    @unique @db.VarChar(255)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  role         String    @db.VarChar(50) // 'admin', 'buyer', 'seller'
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("users")
+}
+
+model Category {
+  id          String     @id @default(uuid()) @db.Uuid
+  name        String     @db.VarChar(100)
+  parentId    String?    @map("parent_id") @db.Uuid
+  parent      Category?  @relation("CategoryToCategory", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryToCategory")
+  description String?    @db.Text
+  createdAt   DateTime?  @default(now()) @map("created_at") @db.Timestamptz(6)
+  products    Product[]
+
+  @@map("categories")
+}
+
+model Product {
+  id               String               @id @default(uuid()) @db.Uuid
+  sellerCompanyId  String               @map("seller_company_id") @db.Uuid
+  company          Company              @relation(fields: [sellerCompanyId], references: [id], onDelete: Cascade)
+  name             String               @db.VarChar(255)
+  description      String?              @db.Text
+  categoryId       String?              @map("category_id") @db.Uuid
+  category         Category?            @relation(fields: [categoryId], references: [id])
+  sku              String?              @unique @db.VarChar(100)
+  minOrderQuantity Int?                 @default(1) @map("min_order_quantity")
+  unit             String?              @default("unit") @db.VarChar(50) // 'box', 'pallet', 'unit'
+  createdAt        DateTime?            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime?            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  pricingTiers     ProductPricingTier[]
+  orderItems       OrderItem[]
+  rfqItems         RfqItem[]
+
+  @@map("products")
+}
+
+model ProductPricingTier {
+  id           String    @id @default(uuid()) @db.Uuid
+  productId    String    @map("product_id") @db.Uuid
+  product      Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  minQuantity  Int       @map("min_quantity")
+  pricePerUnit Decimal   @map("price_per_unit") @db.Decimal(12, 2)
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("product_pricing_tiers")
+}
+
+model Order {
+  id              String             @id @default(uuid()) @db.Uuid
+  buyerCompanyId  String?            @map("buyer_company_id") @db.Uuid
+  company         Company?           @relation(fields: [buyerCompanyId], references: [id])
+  status          String?            @default("PENDING_PAYMENT") @db.VarChar(50)
+  totalAmount     Decimal            @map("total_amount") @db.Decimal(12, 2)
+  shippingAddress String?            @map("shipping_address") @db.Text
+  createdAt       DateTime?          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime?          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items           OrderItem[]
+  payments        Payment[]
+  shipments       Shipment[]
+  escrow          EscrowTransaction?
+  tracking        OrderTracking?
+  rfqs            Rfq[]
+
+  @@map("orders")
+}
+
+model OrderItem {
+  id                 String  @id @default(uuid()) @db.Uuid
+  orderId            String  @map("order_id") @db.Uuid
+  order              Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId          String? @map("product_id") @db.Uuid
+  product            Product? @relation(fields: [productId], references: [id])
+  rfqItemId          String? @map("rfq_item_id") @db.Uuid
+  rfqItem            RfqItem? @relation(fields: [rfqItemId], references: [id])
+  quantity           Int
+  priceAtTimeOfOrder Decimal @map("price_at_time_of_order") @db.Decimal(12, 2)
+  totalPrice         Decimal @map("total_price") @db.Decimal(12, 2)
+
+  @@map("order_items")
+}
+
+model Rfq {
+  id             String    @id @default(uuid()) @db.Uuid
+  buyerCompanyId String?   @map("buyer_company_id") @db.Uuid
+  company        Company?  @relation(fields: [buyerCompanyId], references: [id])
+  orderId        String?   @map("order_id") @db.Uuid
+  order          Order?    @relation(fields: [orderId], references: [id])
+  status         String?   @default("open") @db.VarChar(50)
+  createdAt      DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items          RfqItem[]
+  quotes         RfqQuote[]
+
+  @@map("rfqs")
+}
+
+model RfqItem {
+  id          String   @id @default(uuid()) @db.Uuid
+  rfqId       String   @map("rfq_id") @db.Uuid
+  rfq         Rfq      @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  productId   String?  @map("product_id") @db.Uuid
+  product     Product? @relation(fields: [productId], references: [id])
+  productName String?  @map("product_name") @db.VarChar(255)
+  quantity    Int
+  targetPrice Decimal? @map("target_price") @db.Decimal(12, 2)
+  quoteItems  RfqQuoteItem[]
+  orderItems  OrderItem[]
+
+  @@map("rfq_items")
+}
+
+model RfqQuote {
+  id              String         @id @default(uuid()) @db.Uuid
+  rfqId           String         @map("rfq_id") @db.Uuid
+  rfq             Rfq            @relation(fields: [rfqId], references: [id], onDelete: Cascade)
+  sellerCompanyId String         @map("seller_company_id") @db.Uuid
+  sellerCompany   Company        @relation("SellerQuotes", fields: [sellerCompanyId], references: [id])
+  status          String         @default("pending") @db.VarChar(50) // 'pending', 'accepted', 'rejected'
+  createdAt       DateTime?      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime?      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  items           RfqQuoteItem[]
+
+  @@map("rfq_quotes")
+}
+
+model RfqQuoteItem {
+  id           String   @id @default(uuid()) @db.Uuid
+  quoteId      String   @map("quote_id") @db.Uuid
+  quote        RfqQuote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
+  rfqItemId    String   @map("rfq_item_id") @db.Uuid
+  rfqItem      RfqItem  @relation(fields: [rfqItemId], references: [id])
+  quotedPrice  Decimal  @map("quoted_price") @db.Decimal(12, 2)
+
+  @@map("rfq_quote_items")
+}
+
+model Payment {
+  id                   String    @id @default(uuid()) @db.Uuid
+  orderId              String?   @map("order_id") @db.Uuid
+  order                Order?    @relation(fields: [orderId], references: [id])
+  amount               Decimal   @db.Decimal(12, 2)
+  paymentMethod        String?   @map("payment_method") @db.VarChar(50)
+  status               String?   @default("pending") @db.VarChar(50)
+  transactionReference String?   @map("transaction_reference") @db.VarChar(255)
+  createdAt            DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("payments")
+}
+
+model EscrowTransaction {
+  id               String    @id @default(uuid()) @db.Uuid
+  orderId          String    @unique @map("order_id") @db.Uuid
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  externalEscrowId String?   @map("external_escrow_id") @db.VarChar(255)
+  paymentMethod    String?   @map("payment_method") @db.VarChar(50)
+  fundsSecured     Boolean?  @default(false) @map("funds_secured")
+  updatedAt        DateTime? @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("escrow_transactions")
+}
+
+model OrderTracking {
+  id               String    @id @default(uuid()) @db.Uuid
+  orderId          String    @unique @map("order_id") @db.Uuid
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  carrier          String?   @db.VarChar(100)
+  trackingNumber   String?   @map("tracking_number") @db.VarChar(255)
+  carrierTrackerId String?   @map("carrier_tracker_id") @db.VarChar(255)
+  deliveryStatus   String?   @map("delivery_status") @db.VarChar(50)
+  metadata         Json?
+  lastCheckedAt    DateTime? @default(now()) @map("last_checked_at") @db.Timestamptz(6)
+
+  @@map("order_tracking")
+}
+
+model Shipment {
+  id                  String    @id @default(uuid()) @db.Uuid
+  orderId             String?   @map("order_id") @db.Uuid
+  order               Order?    @relation(fields: [orderId], references: [id])
+  courierName         String?   @map("courier_name") @db.VarChar(255)
+  trackingNumber      String?   @map("tracking_number") @db.VarChar(255)
+  status              String?   @default("preparing") @db.VarChar(50)
+  estimatedDeliveryAt DateTime? @map("estimated_delivery_at") @db.Timestamptz(6)
+  shippedAt           DateTime? @map("shipped_at") @db.Timestamptz(6)
+  createdAt           DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("shipments")
+}
